@@ -25,6 +25,10 @@ from vllm.entrypoints.openai.models.serving import (
     OpenAIServingModels,
 )
 
+from vllm.entrypoints.openai.engine.protocol import (
+    ErrorResponse,
+)
+
 from vllm.entrypoints.openai.chat_completion.protocol import (
     ChatCompletionRequest,
 )
@@ -37,6 +41,8 @@ from vllm.entrypoints.serve.lora.protocol import (
     LoadLoRAAdapterRequest,
 )
 
+from vllm.entrypoints.chat_utils import ChatCompletionMessageParam
+
 
 from cray_infra.api.fastapi.routers.request_types.get_work_response import (
     PromptType,
@@ -46,7 +52,6 @@ from cray_infra.api.fastapi.aiohttp.get_global_session import get_global_session
 from cray_infra.one_server.decode_error_body import decode_error_body
 from cray_infra.one_server.format_exception import format_exception
 from cray_infra.one_server.sampling_params import sampling_params_for
-from cray_infra.one_server.vllm_compat import ErrorResponse, free_kv_cache_tokens
 
 from cray_infra.util.get_config import get_config
 
@@ -204,7 +209,7 @@ def clear_finished_tasks(tasks):
 
 async def get_batch_size(app):
     vllm_engine_client = app.state.engine_client
-    current_kv_cache_size = await free_kv_cache_tokens(vllm_engine_client)
+    current_kv_cache_size = await vllm_engine_client.get_current_kv_cache_size()
 
     config = get_config()
     max_model_length = vllm_engine_client.model_config.max_model_len
@@ -215,7 +220,7 @@ async def get_batch_size(app):
         logger.debug("Batch size is 0, waiting for kv cache space")
         return 0
 
-    current_kv_cache_size = await free_kv_cache_tokens(vllm_engine_client)
+    current_kv_cache_size = await vllm_engine_client.get_current_kv_cache_size()
 
     batch_size = current_kv_cache_size // max_model_length
 
@@ -574,7 +579,7 @@ async def async_chat_completion_task(request, app):
 
 def convert_prompt_to_openai_format(
     prompt: PromptType,
-) -> list[dict]:
+) -> list[ChatCompletionMessageParam]:
     """Convert a prompt to OpenAI format."""
     if isinstance(prompt, str):
         return [{"role": "user", "content": [{"role": "user", "content": prompt}]}]

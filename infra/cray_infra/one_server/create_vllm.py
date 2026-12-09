@@ -6,18 +6,14 @@ import torch
 from cray_infra.util.get_config import get_config
 from cray_infra.huggingface.get_hf_token import get_hf_token
 
-from cray_infra.one_server.vllm_compat import (
-    build_app,
-    build_async_engine_client,
-    decorate_logs,
-    get_uvicorn_log_config,
-    init_app_state,
-    make_arg_parser,
-    serve_http,
-    setup_server,
-)
+from vllm.entrypoints.openai.api_server import build_app, decorate_logs, \
+    init_app_state, setup_server, \
+    build_async_engine_client, get_uvicorn_log_config
 
 from vllm.tool_parsers import ToolParserManager
+from vllm.entrypoints.launcher import serve_http
+
+from vllm.entrypoints.openai.cli_args import make_arg_parser
 from vllm.utils.argparse_utils import FlexibleArgumentParser
 
 # NOTE: `log_non_default_args` used to be imported here from
