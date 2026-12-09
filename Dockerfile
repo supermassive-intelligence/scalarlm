@@ -132,12 +132,13 @@ RUN pip install setuptools-scm
 
 # Configure vLLM source - can use either local directory or remote repo.
 #
-# Pin the exact vllm-fork v0.27.1 revision validated with this PyTorch
-# generation. VLLM_BRANCH still selects the clone source, while an explicit
-# empty VLLM_COMMIT opts back into tracking that branch tip for development.
+# Pin the exact vllm-fork v0.29.0 revision: the tip of the fork's
+# sai-muse-glimmer branch, which is its v0.29.0 sync plus the Muse Glimmer
+# image fix. The commit decides what is built; VLLM_BRANCH only matters when
+# VLLM_COMMIT is explicitly empty, which tracks that branch's tip instead.
 ARG VLLM_SOURCE=remote
 ARG VLLM_BRANCH=main
-ARG VLLM_COMMIT=281955fc63c823e8a439db82bf02ad9fffb199e2
+ARG VLLM_COMMIT=1d6a8c927ab848459ba6a86dbc8f21bb291f4a51
 ARG VLLM_REPO=https://github.com/supermassive-intelligence/vllm-fork.git
 
 # Handle vLLM source - support both local and remote modes.
