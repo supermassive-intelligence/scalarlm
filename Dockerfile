@@ -132,12 +132,13 @@ RUN pip install setuptools-scm
 
 # Configure vLLM source - can use either local directory or remote repo.
 #
-# Pin the exact vllm-fork v0.27.1 revision validated with this PyTorch
-# generation. VLLM_BRANCH still selects the clone source, while an explicit
-# empty VLLM_COMMIT opts back into tracking that branch tip for development.
+# Pin the exact vllm-fork v0.29.0 revision: the tip of the fork's
+# sai-muse-glimmer branch, which is its v0.29.0 sync plus the Muse Glimmer
+# image fix. The commit decides what is built; VLLM_BRANCH only matters when
+# VLLM_COMMIT is explicitly empty, which tracks that branch's tip instead.
 ARG VLLM_SOURCE=remote
 ARG VLLM_BRANCH=main
-ARG VLLM_COMMIT=281955fc63c823e8a439db82bf02ad9fffb199e2
+ARG VLLM_COMMIT=1d6a8c927ab848459ba6a86dbc8f21bb291f4a51
 ARG VLLM_REPO=https://github.com/supermassive-intelligence/vllm-fork.git
 
 # Handle vLLM source - support both local and remote modes.
@@ -185,6 +186,12 @@ WORKDIR ${INSTALL_ROOT}
 ###############################################################################
 # MAIN IMAGE
 FROM vllm AS infra
+
+# Docker inherits INSTALL_ROOT from the vllm stage. Re-declare it explicitly
+# as a compatibility workaround for the observed Podman/Buildah build, where
+# it expanded to an empty string in this stage. That misplaced the MPI
+# sources and PYTHONPATH entries under / instead of /app/cray.
+ARG INSTALL_ROOT=/app/cray
 
 # Build GPU-aware MPI
 COPY ./infra/cray_infra/training/gpu_aware_mpi ${INSTALL_ROOT}/infra/cray_infra/training/gpu_aware_mpi
@@ -236,6 +243,7 @@ COPY ./sdk ${INSTALL_ROOT}/sdk
 COPY ./test ${INSTALL_ROOT}/test
 COPY ./ml ${INSTALL_ROOT}/ml
 COPY ./scripts ${INSTALL_ROOT}/scripts
+COPY ./cmd ${INSTALL_ROOT}/cmd
 
 # ScalarLM React UI static bundle — served by FastAPI at /app/*.
 # Path must match SCALARLM_UI_BUNDLE_DIR in infra/cray_infra/api/fastapi/setup_ui.py.
