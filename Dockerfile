@@ -243,6 +243,7 @@ COPY ./sdk ${INSTALL_ROOT}/sdk
 COPY ./test ${INSTALL_ROOT}/test
 COPY ./ml ${INSTALL_ROOT}/ml
 COPY ./scripts ${INSTALL_ROOT}/scripts
+COPY ./cmd ${INSTALL_ROOT}/cmd
 
 # ScalarLM React UI static bundle — served by FastAPI at /app/*.
 # Path must match SCALARLM_UI_BUNDLE_DIR in infra/cray_infra/api/fastapi/setup_ui.py.
