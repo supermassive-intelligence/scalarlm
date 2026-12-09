@@ -1,0 +1,67 @@
+# ScalarLM on an unmodified upstream vLLM release, for inference only.
+#
+# The main Dockerfile compiles ScalarLM's vLLM fork. Use this one to serve a
+# model that needs a newer vLLM than the fork has (Muse Glimmer needs >= 0.28).
+# It starts from vLLM's published image, so nothing is compiled for the GPU.
+#
+# Not in this image: Tokenformer adapters (only the fork has them) and the
+# training dependencies. Run it with SCALARLM_ENABLE_TOKENFORMER=false, which
+# is set below, since upstream vLLM rejects --enable-tokenformer.
+#
+#   podman build -f Dockerfile.vllm-release -t scalarlm-vllm-release .
+
+ARG VLLM_IMAGE=docker.io/vllm/vllm-openai:v0.35.0-x86_64
+
+FROM docker.io/library/node:24.2.0 AS scalarlm_ui_builder
+
+WORKDIR /build
+COPY ui/package.json ui/package-lock.json* ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+COPY ui/ .
+RUN npm run build
+
+FROM ${VLLM_IMAGE}
+
+ARG INSTALL_ROOT=/app/cray
+WORKDIR ${INSTALL_ROOT}
+
+RUN apt-get update -y \
+    && apt-get install -y --no-install-recommends \
+        build-essential slurm-wlm libslurm-dev openmpi-bin libopenmpi-dev \
+        less net-tools iputils-ping procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/python3 /usr/local/bin/python
+
+# Constrain every package vLLM shipped with to the version it shipped with, so
+# ScalarLM's requirements can add packages but never change vLLM's. Two of
+# them pin versions that clash with vLLM's: cryptography, whose pin is dropped,
+# and fastapi-utils, which declares psutil<6 and is installed without its
+# dependencies (ScalarLM only uses its repeat_every).
+COPY ./requirements.txt ${INSTALL_ROOT}/
+RUN uv pip freeze --system | grep -E '^[A-Za-z0-9._-]+==' > /tmp/vllm-versions.txt \
+    && sed -E 's/^(cryptography)==.*/\1/' requirements.txt > /tmp/requirements.txt \
+    && uv pip install --system --no-cache \
+        -c /tmp/vllm-versions.txt \
+        -r /tmp/requirements.txt typing-inspect \
+    && uv pip install --system --no-cache --no-deps fastapi-utils
+
+ENV BASE_NAME=nvidia
+ENV PYTHONPATH=${INSTALL_ROOT}/infra:${INSTALL_ROOT}/sdk:${INSTALL_ROOT}/ml:${INSTALL_ROOT}/test
+ENV SLURM_CONF=${INSTALL_ROOT}/nfs/slurm.conf
+ENV SCALARLM_ENABLE_TOKENFORMER=false
+ENV SCALARLM_ENABLE_LORA=false
+
+RUN mkdir -p ${INSTALL_ROOT}/jobs ${INSTALL_ROOT}/nfs
+
+COPY ./infra ${INSTALL_ROOT}/infra
+COPY ./sdk ${INSTALL_ROOT}/sdk
+COPY ./test ${INSTALL_ROOT}/test
+COPY ./ml ${INSTALL_ROOT}/ml
+COPY ./scripts ${INSTALL_ROOT}/scripts
+COPY --from=scalarlm_ui_builder /build/dist /app/ui-bundle
+
+RUN ${INSTALL_ROOT}/infra/slurm_src/compile.sh
+
+# vLLM's image starts `vllm serve`; ScalarLM starts vLLM itself.
+ENTRYPOINT []
+CMD ["/app/cray/scripts/start_one_server.sh"]
