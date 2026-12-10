@@ -1,5 +1,6 @@
 from cray_infra.api.work_queue.acquire_file_lock import acquire_file_lock
 from cray_infra.api.work_queue.correlation_id_map import stash_correlation_id
+from cray_infra.api.work_queue.get_in_memory_results import get_in_memory_results
 
 from cray_infra.api.work_queue.group_request_id_to_status_path import (
     group_request_id_to_status_path,
@@ -91,10 +92,15 @@ async def fill_work_queue(work_queue):
 
             logger.debug(f"Loaded {len(requests)} requests from {item_path} to work queue")
 
+            # A group the watchdog restarted may be partly finished.
+            group = await get_in_memory_results(group_request_id)
+            results = group["results"] if group else {}
+
             global in_memory_work_queue
             in_memory_work_queue = [
                 (request, make_id(group_request_id, index))
                 for index, request in enumerate(requests)
+                if not results.get(make_id(group_request_id, index), {}).get("is_acked")
             ]
 
             # Stash chat-completions correlation_ids from this batch

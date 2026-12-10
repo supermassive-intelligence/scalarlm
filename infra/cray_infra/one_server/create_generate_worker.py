@@ -60,15 +60,20 @@ logger = logging.getLogger(__name__)
 
 class _InflightCounter:
     """
-    Mutable holder for the number of requests the worker has dispatched
-    to vLLM but not yet seen finish_work for. A plain int doesn't work
-    because nested coroutines need a shared reference.
+    The ids of requests the worker has dispatched to vLLM but not yet
+    seen finish_work for, shared between nested coroutines. The restart
+    watchdog can hand us a request that is still running; the ids let us
+    skip it instead of running it twice.
     """
 
-    __slots__ = ("count",)
+    __slots__ = ("ids",)
 
     def __init__(self):
-        self.count = 0
+        self.ids = set()
+
+    @property
+    def count(self):
+        return len(self.ids)
 
 
 async def create_generate_worker(server_status):
@@ -322,7 +327,7 @@ async def process_requests(app, requests, inflight=None):
     the watchdog would re-queue them, compounding vLLM load.
 
     `inflight` is the counter the worker loop uses for admission
-    control; each sub-coroutine increments on entry and decrements in a
+    control; each sub-coroutine adds its id on entry and removes it in a
     finally block, so the counter is balanced even on cancellation.
     """
     return asyncio.create_task(process_requests_task(app, requests, inflight))
@@ -344,7 +349,10 @@ async def _run_and_finish_one(request, app, inflight=None):
     as a one-element finish_work payload so the SQLite row acks promptly,
     rather than waiting for slow siblings in the same batch to drain."""
     if inflight is not None:
-        inflight.count += 1
+        if request["request_id"] in inflight.ids:
+            logger.info("Request %s is already running", request["request_id"])
+            return
+        inflight.ids.add(request["request_id"])
     try:
         try:
             result = await async_generate_task(request, app)
@@ -391,7 +399,7 @@ async def _run_and_finish_one(request, app, inflight=None):
             )
     finally:
         if inflight is not None:
-            inflight.count -= 1
+            inflight.ids.discard(request["request_id"])
 
 
 _LOG_STRING_LIMIT = 100
